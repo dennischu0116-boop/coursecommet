@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+# 由 scripts/sync-catalog.mjs 產生的大型目錄與快照，不進版控（部署時重新產生）
+public/data/catalog.json
+public/data/snapshot.json
+functions/node_modules/
+.firebase/
+tsconfig.tsbuildinfo

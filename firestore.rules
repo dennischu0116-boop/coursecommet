@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+    function isSchoolUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('.*@student[.]nsysu[.]edu[.]tw');
+    }
+    function validScore(v) { return v == null || (v is number && v >= 1 && v <= 5); }
+
+    // 評價：公開讀取上架中文章；登入上線前允許裝置發文（deviceId 標記），
+    // 登入後應收緊為 isSchoolUser() 並以 uid 認定所有權（見 docs/ADMIN.md TODO）。
+    match /reviews/{id} {
+      allow read: if resource.data.status == 'published' || isAdmin();
+      allow create: if validScore(request.resource.data.push)
+        && validScore(request.resource.data.sweet)
+        && validScore(request.resource.data.easy)
+        && validScore(request.resource.data.content)
+        && request.resource.data.status == 'published'
+        && request.resource.data.reportCount == 0;
+      allow update: if isAdmin()
+        || request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['likes', 'reportCount']);
+      allow delete: if isAdmin();
+    }
+
+    match /reports/{id} {
+      allow create: if request.resource.data.status == 'pending';
+      allow read, update, delete: if isAdmin();
+    }
+
+    // 彙總與快照：只由 Cloud Functions 寫入，前端唯讀（低額度：首頁/排行榜讀快照）
+    match /aggregates/{id} { allow read: if true; allow write: if false; }
+    match /snapshots/{id} { allow read: if true; allow write: if false; }
+    match /admins/{uid} { allow read: if isAdmin(); allow write: if false; }
+    match /auditLogs/{id} { allow read: if isAdmin(); allow write: if false; }
+    match /apiSyncLogs/{id} { allow read: if isAdmin(); allow write: if false; }
+  }
+}
