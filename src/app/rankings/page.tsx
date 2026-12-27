@@ -9,13 +9,18 @@ export default function Rankings() {
   const data = useAppData();
   const [tab, setTab] = useState<"courses" | "teachers">("courses");
 
-  const courseRows = data.courses
+  // 快照優先（靜態 snapshot.json / Firestore snapshots/home），無快照才即時計算
+  const snapshotCourseRows = (data.snapshot?.courseRanking ?? [])
+    .map((row) => ({ c: data.courses.find((c) => c.id === row.key), a: row }))
+    .filter((x): x is { c: NonNullable<typeof x.c>; a: typeof x.a } => Boolean(x.c));
+  const courseRows = snapshotCourseRows.length ? snapshotCourseRows : data.courses
     .map((c) => ({ c, a: aggregate(data.reviews.filter((r) => r.courseId === c.id)) }))
     .filter((x) => x.a.count >= RANKING_MIN_REVIEWS)
     .sort((x, y) => (y.a.push ?? 0) - (x.a.push ?? 0) || y.a.count - x.a.count || y.a.likes - x.a.likes);
 
+  const snapshotTeacherRows = (data.snapshot?.teacherRanking ?? []).map((row) => ({ t: row.key, a: row }));
   const teacherNames = [...new Set(data.courses.map((c) => c.teacher))];
-  const teacherRows = teacherNames
+  const teacherRows = snapshotTeacherRows.length ? snapshotTeacherRows : teacherNames
     .map((t) => ({ t, a: aggregate(data.reviews.filter((r) => r.teacher === t)) }))
     .filter((x) => x.a.count >= RANKING_MIN_REVIEWS)
     .sort((x, y) => (y.a.push ?? 0) - (x.a.push ?? 0) || y.a.count - x.a.count || y.a.likes - x.a.likes);

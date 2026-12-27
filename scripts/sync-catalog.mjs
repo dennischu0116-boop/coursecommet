@@ -61,9 +61,16 @@ async function main() {
   await mkdir(outDir, { recursive: true });
   const generatedAt = new Date().toISOString();
   await writeFile(`${outDir}/catalog.json`, JSON.stringify({ generatedAt, source: API_URL, courses }));
+  // snapshot.json：目錄版本資訊 + 首頁/排行榜快照欄位（彙總由 Cloud Function
+  // rebuildSnapshots 寫入 Firestore snapshots/home；靜態檔先給空陣列，
+  // 前端讀不到可用快照時自動 fallback 即時計算）。
   await writeFile(
     `${outDir}/snapshot.json`,
-    JSON.stringify({ generatedAt, courseCount: courses.length, teacherCount: new Set(courses.map((c) => c.teacher)).size, source: API_URL }, null, 2)
+    JSON.stringify({
+      generatedAt, courseCount: courses.length,
+      teacherCount: new Set(courses.map((c) => c.teacher)).size, source: API_URL,
+      hotCourses: [], courseRanking: [], teacherRanking: [], latestReviews: [],
+    }, null, 2)
   );
   console.log(`Done: ${courses.length} courses -> public/data/catalog.json`);
 }

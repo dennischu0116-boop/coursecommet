@@ -1,0 +1,38 @@
+# 此為 .github/workflows/catalog-sync.yml 的副本，方便在 GitHub App 無 workflows 權限時
+# 仍能保存內容；上傳時排除 .github/workflows/*，之後手動把此檔放到 .github/workflows/。
+name: 課程目錄同步與建置檢查
+# 手動觸發 + 每日排程（UTC 01:10 = 台灣 09:10，配合課程 API 約 09:00 更新）。
+# 只產生 artifact 檢查，不自動 commit 產生檔回 repo；
+# App Hosting 建置時以 build:catalog 重新產生目錄（見 docs/DEPLOY.md）。
+# 注意：repo 之後會轉移到新 GitHub 帳號，workflow 隨 repo 一起轉移；
+# 課程 API repo 留在原帳號，COURSE_API_URL 不需更改。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "10 1 * * *"
+permissions:
+  contents: read
+jobs:
+  sync-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 同步課程目錄
+        run: npm run sync:catalog
+        env:
+          COURSE_API_URL: https://raw.githubusercontent.com/dennischu0116-boop/nsysu-course-api/master/data/current.json
+      - run: npm run typecheck
+      - run: npm run build
+      - name: 上傳目錄 artifact（不 commit 回 repo）
+        uses: actions/upload-artifact@v4
+        with:
+          name: course-catalog
+          path: |
+            public/data/catalog.json
+            public/data/snapshot.json
+          retention-days: 14

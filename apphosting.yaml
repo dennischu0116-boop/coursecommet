@@ -16,3 +16,10 @@ env:
     secret: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
   - variable: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
     secret: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+  - variable: NEXT_PUBLIC_TURNSTILE_SITE_KEY
+    secret: NEXT_PUBLIC_TURNSTILE_SITE_KEY
+# 建置時先產生課程目錄再 build（產生檔不進版控）。
+# TODO：連結 Firebase App Hosting 時驗證 scripts.buildCommand 格式與實際建置結果，
+# 若平台不支援此欄位，改在 Console 設定 build command 為 npm run build:catalog。
+scripts:
+  buildCommand: npm run build:catalog

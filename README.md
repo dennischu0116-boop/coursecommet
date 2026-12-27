@@ -46,14 +46,24 @@ firebase deploy --only firestore:rules,firestore:indexes,functions
 - 快速評分（只填推）／完整評分（甜涼料平均帶入推、可手動調整，標示推分來源）
 - 匿名或暱稱；心得等欄位全選填；直接上架；檢舉 3 次自動隱藏待管理員確認
 - 按讚、收藏先存裝置；同一裝置一門課一則評價，可編輯/刪除自己的文章
+- 學校信箱 email link 登入（含回跳完成）、裝置文章認領與按讚/收藏合併到帳號、一帳號一門課一則
+- 首頁/排行榜快照優先讀取（靜態 snapshot.json → Firestore snapshots/home → 即時計算 fallback）
+- 管理後台登入守衛與 admins/{uid} 角色檢查、文章搜尋管理
+- 後台手動匯入外部分數：貼上文章只截取課程與甜/涼/推，不存原文與作者，
+  課程頁獨立顯示外部參考分數，不計入站內平均與排行榜（見 docs/ADMIN.md）
+- GitHub Actions 每日課程目錄同步檢查（artifact，不自動 commit 產生檔）
+- Turnstile 人機驗證介面（未設定時跳過並標示）與前端/伺服器速率限制骨架
 - 底部導覽：首頁、排行榜、＋評分（正中間）、收藏、我的
 
-## 尚未完成
-- 學校信箱登入的回跳完成與帳號合併（介面與 TODO 已留，見 src/lib/auth.ts）
+## 尚未完成（需連結 Firebase 後驗證/完成）
+- Firebase 專案建立、Blaze、Web 設定、Firestore/Auth/App Hosting 連結與正式部署
   —— 安全底線：絕不收集選課系統／SSO 密碼，只用 @student.nsysu.edu.tw 信箱驗證。
-- 管理後台完整功能（目前骨架，權限模型見 docs/ADMIN.md）
-- Cloud Functions 定時目錄同步發布流程（骨架，見 functions/index.js）
+- 登入/認領/合併、快照、後台權限、Turnstile secret 驗證在真實 Firebase 上的實測
+- 管理後台課程/老師合併、API 同步觸發、多管理員管理介面（TODO 已標示，見 docs/ADMIN.md）
 - 留言功能（未定案，不在第一版）
+
+> Repo 轉移計畫：連結 Firebase 前，`coursecommet` 會轉移到新的 GitHub 帳號，
+> App Hosting 連結時請用新帳號的 repo；課程 API repo 留在原帳號不動。
 
 ## 資料來源聲明
 課程資料為非官方 API 整理的公開靜態 JSON，非國立中山大學官方資料；

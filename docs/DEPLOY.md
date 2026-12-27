@@ -16,8 +16,9 @@ Cloud Functions 做彙總、檢舉自動隱藏與快照重建，課程目錄走�
 - Firestore Database：建立資料庫，地區建議 asia-east1（台灣）。
 - Authentication：啟用 Email/Password 並開啟 Email link（passwordless）登入。
   登入只允許 @student.nsysu.edu.tw；絕不收集選課系統/SSO 密碼。
-- App Hosting：建立 backend，連接 GitHub repo `dennischu0116-boop/coursecommet`，
-  分支 `main`，根目錄 `.`。
+- App Hosting：建立 backend，連接 GitHub repo，分支 `main`，根目錄 `.`。
+  注意：`coursecommet` 之後會轉移到新的 GitHub 帳號，連結 App Hosting 時請用
+  新帳號的 repo（轉移完成後再連結，避免之後還要重連）；課程 API repo 留在原帳號不動。
 
 ## 3. 設定環境變數（App Hosting secrets）
 在 App Hosting 後端設定下列 secrets（名稱需與 apphosting.yaml 一致）：
@@ -27,6 +28,7 @@ Cloud Functions 做彙總、檢舉自動隱藏與快照重建，課程目錄走�
 - NEXT_PUBLIC_FIREBASE_APP_ID
 - NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
 - NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+- NEXT_PUBLIC_TURNSTILE_SITE_KEY（人機驗證，未設定時前端跳過並標示）
 
 不要把真實值寫進 repo；本機開發用 `.env.local`（已 gitignore）。
 
@@ -40,9 +42,13 @@ firebase deploy --only firestore:rules,firestore:indexes,functions
 ```
 
 ## 5. 部署網站
-App Hosting 連接 GitHub 後，push 到 `main` 會自動建置部署。
-部署前確認建置步驟有產生課程目錄（`npm run sync:catalog`），
-或把產生的 `public/data/catalog.json` 納入部署流程（目前 .gitignore 排除產生檔）。
+App Hosting 連接 GitHub（新帳號 repo）後，push 到 `main` 會自動建置部署。
+建置指令已設為 `npm run build:catalog`（先 `sync:catalog` 產生目錄再 build，
+產生檔不進版控）；apphosting.yaml 的 `scripts.buildCommand` 格式需在連結
+Firebase 時驗證，若平台不支援，改在 Console 設定 build command。
+GitHub Actions 每日同步檢查只上傳 artifact，不自動 commit 產生檔。
+Turnstile secret 用 `firebase functions:secrets:set TURNSTILE_SECRET_KEY` 設定，
+絕不寫進 repo；未設定時 verifyTurnstile 回傳 skipped，正式上線前必須設定。
 
 ## 6. 上線檢查
 - 首頁搜尋、進階搜尋、課程頁、老師頁、排行榜可正常開啟。
@@ -51,8 +57,10 @@ App Hosting 連接 GitHub 後，push 到 `main` 會自動建置部署。
 - Firebase Console 設定預算警示；檢查 Firestore 用量。
 - Authentication 的授權網域加入正式網域。
 
-## 尚未完成（部署後下一階段）
-- 登入 email link 回跳完成與帳號合併。
-- 管理後台完整功能與多管理員管理介面。
-- Cloud Functions 定時目錄同步發布流程。
-- 前端改讀 aggregates/snapshots 快照、人機驗證與速率限制。
+## 連結 Firebase 後需驗證
+- 登入 email link 寄送/回跳/跨裝置確認、裝置文章認領與按讚收藏合併。
+- Firestore rules/indexes 部署、admins/{uid} 建立與後台守衛。
+- snapshots/home 重建與前端快照讀取、scheduledCatalogSync 紀錄。
+- Turnstile site key/secret 驗證、checkRateLimit 串接發文/檢舉流程。
+- App Hosting buildCommand 實際建置與目錄產生。
+- 尚未串接：課程/老師合併、API 同步觸發、多管理員管理介面（TODO 已標示）。

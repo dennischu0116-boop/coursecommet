@@ -6,6 +6,8 @@
  * - scheduledCatalogSync：每日同步課程 API 目錄（骨架，見 TODO）。
  */
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { defineSecret } = require("firebase-functions/params");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 
@@ -80,15 +82,79 @@ exports.rebuildSnapshots = onSchedule("every 30 minutes", async () => {
   });
 });
 
+const COURSE_API_URL =
+  process.env.COURSE_API_URL ||
+  "https://raw.githubusercontent.com/dennischu0116-boop/nsysu-course-api/master/data/current.json";
+
 exports.scheduledCatalogSync = onSchedule(
   { schedule: "0 10 * * *", timeZone: "Asia/Taipei" },
   async () => {
-    // TODO: 抓課程 API current.json，產生 catalog 並上傳到 Hosting/CDN 靜態檔，
-    // 或寫入 snapshots/catalogMeta。同步結果寫 apiSyncLogs；失敗保留舊目錄。
-    // 本機/CI 目前可用 scripts/sync-catalog.mjs 產生 public/data/catalog.json。
-    await db.collection("apiSyncLogs").add({
-      startedAt: Date.now(), status: "todo",
-      note: "scheduledCatalogSync 骨架，尚未接上目錄發布流程",
-    });
+    // 每日抓課程 API 驗證可用性並記錄目錄版本到 snapshots/catalogMeta 與 apiSyncLogs。
+    // 靜態 catalog.json 本體由 GitHub Actions / App Hosting 建置時以
+    // scripts/sync-catalog.mjs 產生（產生檔不進版控）；失敗保留舊目錄、不覆寫。
+    const startedAt = Date.now();
+    try {
+      const res = await fetch(COURSE_API_URL);
+      if (!res.ok) throw new Error(`API 回應 ${res.status}`);
+      const raw = await res.json();
+      const rows = Array.isArray(raw) ? raw : raw.courses ?? raw.data ?? [];
+      if (!rows.length) throw new Error("API 資料為空，保留舊目錄");
+      const meta = {
+        updatedAt: Date.now(), source: COURSE_API_URL, rowCount: rows.length,
+        teacherCount: new Set(rows.map((r) => (r.teacher ?? "").trim())).size,
+      };
+      await db.collection("snapshots").doc("catalogMeta").set(meta);
+      await db.collection("apiSyncLogs").add({ startedAt, finishedAt: Date.now(), status: "ok", ...meta });
+    } catch (e) {
+      await db.collection("apiSyncLogs").add({
+        startedAt, finishedAt: Date.now(), status: "error", note: String(e?.message ?? e),
+      });
+    }
   }
 );
+
+/**
+ * 人機驗證：前端 Turnstile token 送到這裡以 secret 驗證。
+ * TURNSTILE_SECRET_KEY 用 Firebase secret 設定（firebase functions:secrets:set），
+ * 絕不寫進 repo。未設定 secret 時回傳 skipped，方便連結 Firebase 前先部署骨架；
+ * 正式上線前必須設定並改為未通過即拒絕發文/檢舉。
+ */
+const turnstileSecret = defineSecret("TURNSTILE_SECRET_KEY");
+exports.verifyTurnstile = onCall({ secrets: [turnstileSecret] }, async (request) => {
+  const secret = turnstileSecret.value();
+  const token = request.data?.token;
+  if (!secret) return { ok: true, skipped: true, note: "TURNSTILE_SECRET_KEY 未設定" };
+  if (!token) throw new HttpsError("invalid-argument", "缺少人機驗證 token");
+  const body = new URLSearchParams({ secret, response: token });
+  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST", body,
+  });
+  const data = await res.json();
+  return { ok: Boolean(data.success), skipped: false };
+});
+
+/**
+ * 伺服器端速率限制骨架：以 uid（登入）或 deviceId 為鍵，
+ * 在 rateLimits/{key} 用 transaction 檢查時間窗內次數。
+ * 發文/檢舉流程連結 Firebase 後應先呼叫此函式，未通過回傳 resource-exhausted。
+ */
+const RATE_WINDOWS = { post: { windowMs: 60_000, max: 3 }, report: { windowMs: 60_000, max: 10 } };
+exports.checkRateLimit = onCall(async (request) => {
+  const action = request.data?.action;
+  const rule = RATE_WINDOWS[action];
+  if (!rule) throw new HttpsError("invalid-argument", "未知 action");
+  const identity = request.auth?.uid ?? request.data?.deviceId;
+  if (!identity) throw new HttpsError("invalid-argument", "缺少 uid/deviceId");
+  const ref = db.collection("rateLimits").doc(`${action}:${identity}`);
+  const now = Date.now();
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const hits = (snap.exists ? snap.data().hits ?? [] : []).filter((t) => now - t < rule.windowMs);
+    if (hits.length >= rule.max) {
+      throw new HttpsError("resource-exhausted", "操作太頻繁，請稍後再試");
+    }
+    hits.push(now);
+    tx.set(ref, { action, identity, hits, updatedAt: now });
+    return { ok: true, remaining: rule.max - hits.length };
+  });
+});

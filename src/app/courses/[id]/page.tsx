@@ -1,9 +1,12 @@
 "use client";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppData, toggleFav, toggleLike, reportReview } from "@/lib/store";
 import { aggregate, fmt } from "@/lib/aggregate";
 import { ReviewCard, ScoreBadges } from "@/components/ui";
+import type { ExternalScore } from "@/lib/types";
+import { loadExternalScoresForCourse } from "@/lib/externalScores";
+import { aggregateExternalScores } from "@/lib/manualImport";
 
 const PAGE = 10;
 
@@ -17,6 +20,11 @@ export default function CoursePage({ params }: { params: Promise<{ id: string }>
     .filter((r) => r.courseId === courseId && r.status === "published")
     .sort((a, b) => b.createdAt - a.createdAt);
   const a = aggregate(reviews);
+  const [external, setExternal] = useState<ExternalScore[]>([]);
+  useEffect(() => {
+    loadExternalScoresForCourse(courseId).then(setExternal).catch(() => setExternal([]));
+  }, [courseId]);
+  const ext = aggregateExternalScores(external);
 
   if (data.loading) return <p className="muted">載入中…</p>;
   if (!course) return <p>找不到這門課。<Link href="/courses">回進階搜尋</Link></p>;
@@ -52,6 +60,26 @@ export default function CoursePage({ params }: { params: Promise<{ id: string }>
           {course.remarks && <><br />備註：{course.remarks}</>}
         </p>
       </details>
+      {ext.count > 0 && (
+        <div className="card">
+          <b>外部參考分數</b>
+          <span className="muted small">（管理員手動匯入，{ext.count} 筆；不計入上方站內評價平均）</span>
+          <p style={{ margin: "8px 0" }}>
+            <span className="badges">
+              <span className="badge">甜 {fmt(ext.sweet)}</span>
+              <span className="badge">涼 {fmt(ext.cool)}</span>
+              <span className="badge">推 {fmt(ext.push)}</span>
+              <span className="badge">料 —</span>
+            </span>
+          </p>
+          {ext.sources.map((src, i) => (
+            <p key={i} className="small muted" style={{ margin: 0 }}>
+              來源：{src.label}・
+              <a href={src.url} target="_blank" rel="noreferrer" style={{ color: "#c2255c" }}>原文連結</a>
+            </p>
+          ))}
+        </div>
+      )}
       <p><Link className="btn" href={`/post?course=${encodeURIComponent(course.id)}`}>我也要評分</Link></p>
       <h2>評價與心得</h2>
       {reviews.length === 0 && <p className="muted">還沒有評價，來當第一個推的人。</p>}

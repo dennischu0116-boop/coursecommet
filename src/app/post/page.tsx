@@ -4,6 +4,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAppData, upsertReview } from "@/lib/store";
 import type { Course, Review, ScoreKey } from "@/lib/types";
 import { SCORE_META } from "@/lib/types";
+import { useAuthState } from "@/lib/auth";
+import { findExistingReview } from "@/lib/account";
+import { checkClientRateLimit } from "@/lib/ratelimit";
+import { Turnstile, turnstileEnabled } from "@/components/turnstile";
 
 const VALUES = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 
@@ -24,6 +28,8 @@ function PostForm() {
   const params = useSearchParams();
   const router = useRouter();
   const data = useAppData();
+  const auth = useAuthState();
+  const [turnstileToken, setTurnstileToken] = useState("");
   const editId = params.get("edit");
   const [q, setQ] = useState("");
   const [course, setCourse] = useState<Course | null>(null);
@@ -77,9 +83,11 @@ function PostForm() {
     if (mode === "full" && (scores.sweet == null || scores.easy == null || scores.content == null))
       return setError("完整評分請填甜、涼、料");
     if (effectivePush == null) return setError("推分尚未填寫");
-    // 一裝置一門課一則：已有評價則改為編輯原評價
-    const existing = editing ?? data.reviews.find(
-      (r) => r.courseId === course.id && r.deviceId === data.device && !r.isDemo);
+    if (turnstileEnabled && !turnstileToken) return setError("請先完成人機驗證");
+    const rate = checkClientRateLimit("post");
+    if (!rate.ok) return setError(`操作太頻繁，請 ${rate.waitSec} 秒後再送出`);
+    // 一人一課一則：登入以帳號（uid）認定，未登入以裝置認定；已有評價改為編輯原評價
+    const existing = editing ?? findExistingReview(data.reviews, course.id, auth.user?.uid ?? null, data.device);
     const now = Date.now();
     const review: Review = {
       id: existing?.id ?? crypto.randomUUID(),
@@ -95,7 +103,7 @@ function PostForm() {
       tags: tags.split(/[\s,，#]+/).filter(Boolean), checks,
       status: existing?.status ?? "published",
       likes: existing?.likes ?? 0, reportCount: existing?.reportCount ?? 0,
-      deviceId: data.device, createdAt: existing?.createdAt ?? now, updatedAt: now,
+      deviceId: data.device, ownerUid: auth.user?.uid ?? existing?.ownerUid ?? null, createdAt: existing?.createdAt ?? now, updatedAt: now,
     };
     await upsertReview(review, data.reviews);
     router.push(`/courses/${encodeURIComponent(course.id)}`);
@@ -166,6 +174,10 @@ function PostForm() {
           ))}
         </div>
       </details>
+      <Turnstile onToken={setTurnstileToken} />
+      {auth.user
+        ? <p className="small muted">已登入 {auth.user.email}，評價將以帳號認定（一帳號一門課一則）。</p>
+        : <p className="small muted">未登入以這台裝置認定（一裝置一門課一則），登入後可認領。</p>}
       {error && <p style={{ color: "#c92a2a", fontWeight: 700 }}>{error}</p>}
       <button className="btn" onClick={submit} style={{ width: "100%", marginTop: 16 }}>
         {editing ? "儲存修改" : "送出評價（直接上架）"}

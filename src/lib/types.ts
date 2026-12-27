@@ -49,6 +49,7 @@ export interface Review {
   likes: number;
   reportCount: number;
   deviceId: string;
+  ownerUid?: string | null; // 登入後認領/發文時寫入；未登入為 null，以 deviceId 認定
   isDemo?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -73,3 +74,44 @@ export const SCORE_META: Record<ScoreKey, { label: string; desc: string; color: 
 
 export const RANKING_MIN_REVIEWS = 3;
 export const REPORT_HIDE_THRESHOLD = 3;
+
+export type AdminRole = "super" | "content" | "data";
+export interface AdminProfile { uid: string; role: AdminRole; active: boolean; email?: string; createdAt?: number }
+export interface UserProfile {
+  uid: string; email: string; likes: string[]; favs: string[];
+  claimedReviewIds: string[]; createdAt: number; updatedAt: number;
+}
+/** Cloud Function rebuildSnapshots 產生的彙總列（aggregates 文件內容）。 */
+export interface AggregateRow extends Aggregate {
+  kind: "course" | "teacher"; key: string;
+  courseName?: string | null; teacher?: string | null; updatedAt?: number;
+}
+/**
+ * 外部參考分數（管理員手動匯入）：只保存課程對應與分數、來源連結，
+ * 絕不保存文章全文或作者身分；與站內評價分開，不計入站內平均與排行榜。
+ * 「料」在外部來源通常沒有，固定不存（顯示時留空）。
+ */
+export type ExternalScoreStatus = "active" | "hidden" | "pending";
+export interface ExternalScore {
+  id: string;
+  courseId: string | null; // null = 待對應
+  courseName: string;
+  teacher: string;
+  sweet: number | null;
+  cool: number | null;
+  push: number | null;
+  semester?: string;
+  sourceUrl?: string;
+  sourceLabel: string; // 例如 Dcard
+  status: ExternalScoreStatus;
+  createdBy: string; // 管理員 uid 或 demo
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface HomeSnapshot {
+  updatedAt?: number; generatedAt?: string;
+  courseCount?: number; teacherCount?: number; source?: string;
+  hotCourses: AggregateRow[]; courseRanking: AggregateRow[];
+  teacherRanking: AggregateRow[]; latestReviews: Review[];
+}

@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { Course, Review } from "./types";
+import type { Course, HomeSnapshot, Review } from "./types";
 import { SAMPLE_COURSES, SAMPLE_REVIEWS } from "./seed";
 import { getDb, firebaseEnabled } from "./firebase";
 import { REPORT_HIDE_THRESHOLD } from "./types";
+import { checkClientRateLimit } from "./ratelimit";
 
 const LS = { reviews: "hkt-reviews-v1", device: "hkt-device", likes: "hkt-likes", favs: "hkt-favs", reports: "hkt-reports" };
 const read = <T,>(k: string, fallback: T): T => {
@@ -26,6 +27,9 @@ export interface AppData {
   device: string;
   loading: boolean;
   catalogSource: "api" | "sample";
+  /** 首頁/排行榜快照（優先靜態 snapshot.json，其次 Firestore snapshots/home）；null 表示改用即時計算 fallback。 */
+  snapshot: HomeSnapshot | null;
+  snapshotSource: "static" | "firestore" | "computed";
   refresh: () => void;
 }
 
@@ -38,6 +42,8 @@ export function useAppData(): AppData {
   const [device, setDevice] = useState("");
   const [loading, setLoading] = useState(true);
   const [catalogSource, setCatalogSource] = useState<"api" | "sample">("sample");
+  const [snapshot, setSnapshot] = useState<HomeSnapshot | null>(null);
+  const [snapshotSource, setSnapshotSource] = useState<"static" | "firestore" | "computed">("computed");
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -54,8 +60,39 @@ export function useAppData(): AppData {
           if (data.courses?.length) { setCourses(data.courses); setCatalogSource("api"); }
         }
       } catch { /* 使用範例目錄 */ }
+      // 快照優先：先讀靜態 snapshot.json（CDN），再讀 Firestore snapshots/home 一份文件；
+      // 兩者皆無或內容為空時 snapshot=null，頁面改用 reviews 即時計算 fallback。
+      const usable = (v: Partial<HomeSnapshot> | null | undefined): v is HomeSnapshot =>
+        Boolean(v && ((v.hotCourses?.length ?? 0) > 0 || (v.courseRanking?.length ?? 0) > 0 ||
+          (v.teacherRanking?.length ?? 0) > 0 || (v.latestReviews?.length ?? 0) > 0));
+      try {
+        const res = await fetch("/data/snapshot.json", { cache: "force-cache" });
+        if (res.ok) {
+          const data = (await res.json()) as Partial<HomeSnapshot>;
+          if (usable(data)) {
+            setSnapshot({
+              ...data,
+              hotCourses: data.hotCourses ?? [], courseRanking: data.courseRanking ?? [],
+              teacherRanking: data.teacherRanking ?? [], latestReviews: data.latestReviews ?? [],
+            });
+            setSnapshotSource("static");
+          }
+        }
+      } catch { /* 無靜態快照，繼續嘗試 Firestore */ }
       if (firebaseEnabled) {
-        const { collection, getDocs, query, orderBy, limit } = await import("firebase/firestore");
+        const { collection, doc, getDoc, getDocs, query, orderBy, limit } = await import("firebase/firestore");
+        try {
+          const snapDoc = await getDoc(doc(getDb()!, "snapshots", "home"));
+          const data = snapDoc.exists() ? (snapDoc.data() as Partial<HomeSnapshot>) : null;
+          if (usable(data)) {
+            setSnapshot({
+              ...data,
+              hotCourses: data.hotCourses ?? [], courseRanking: data.courseRanking ?? [],
+              teacherRanking: data.teacherRanking ?? [], latestReviews: data.latestReviews ?? [],
+            });
+            setSnapshotSource("firestore");
+          }
+        } catch { /* 快照讀取失敗，使用 fallback 計算 */ }
         const db = getDb()!;
         const snap = await getDocs(query(collection(db, "reviews"), orderBy("createdAt", "desc"), limit(500)));
         setReviews(snap.docs.map((d) => ({ ...(d.data() as Review), id: d.id })));
@@ -66,7 +103,7 @@ export function useAppData(): AppData {
     })();
   }, [tick]);
 
-  return { courses, reviews, likes, favs, reports, device, loading, catalogSource, refresh: useCallback(() => setTick((t) => t + 1), []) };
+  return { courses, reviews, likes, favs, reports, device, loading, catalogSource, snapshot, snapshotSource, refresh: useCallback(() => setTick((t) => t + 1), []) };
 }
 
 function saveLocalReviews(reviews: Review[]) { write(LS.reviews, reviews); }
@@ -113,6 +150,7 @@ export function toggleFav(courseId: string): void {
 
 /** 檢舉：同裝置一次；達門檻自動隱藏（正式環境由 Cloud Function 做同樣判斷）。 */
 export async function reportReview(review: Review, all: Review[], reason: string): Promise<void> {
+  if (!checkClientRateLimit("report").ok) return; // 前端節流，伺服器端另有速率限制
   const reports = new Set(read<string[]>(LS.reports, []));
   if (reports.has(review.id)) return;
   reports.add(review.id);
