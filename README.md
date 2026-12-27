@@ -37,6 +37,7 @@ firebase deploy --only firestore:rules,firestore:indexes,functions
 ```
 
 部署前先執行 `npm run sync:catalog` 產生目錄，或在 CI 建置步驟加入。
+完整步驟見 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 ## 功能
 - 首頁搜尋、熱門課程、最新心得；進階搜尋（關鍵字、系所、必選修、學期、甜涼料推最低分、排序）
